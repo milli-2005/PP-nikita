@@ -98,7 +98,7 @@ class TripListSerializer(serializers.ModelSerializer):
 
 class TripSerializer(serializers.ModelSerializer):
     status = serializers.PrimaryKeyRelatedField(queryset=Status.objects.all(), required=False)
-
+    
     class Meta:
         model = Trip
         fields = (
@@ -107,11 +107,33 @@ class TripSerializer(serializers.ModelSerializer):
             'created_at', 'updated_at'
         )
         read_only_fields = ('id', 'author', 'created_at', 'updated_at')
-
+    
     def create(self, validated_data):
         if validated_data.get('status') is None:
             validated_data['status'] = Status.objects.filter(code='draft').first()
         return super().create(validated_data)
+    
+    # ↓↓↓ ДОБАВИТЬ ЭТОТ МЕТОД ↓↓↓
+    def validate(self, data):
+        from datetime import date
+        start = data.get('start_date')
+        end = data.get('end_date')
+        
+        # Проверка: даты не в прошлом (только при создании)
+        if start and start < date.today():
+            raise serializers.ValidationError({
+                'start_date': 'Дата начала не может быть в прошлом'
+            })
+        if end and end < date.today():
+            raise serializers.ValidationError({
+                'end_date': 'Дата окончания не может быть в прошлом'
+            })
+        # Проверка: конец не раньше начала
+        if start and end and end < start:
+            raise serializers.ValidationError({
+                'end_date': 'Дата окончания не может быть раньше даты начала'
+            })
+        return data
 
 
 class ExpenseSerializer(serializers.ModelSerializer):

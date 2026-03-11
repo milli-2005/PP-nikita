@@ -24,6 +24,7 @@ export function TripCreate() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const today = new Date().toISOString().split('T')[0];
 
   useEffect(() => {
     Promise.all([
@@ -39,7 +40,15 @@ export function TripCreate() {
 
   const canNext = () => {
     if (step === 1) return form.title.trim();
-    if (step === 2) return form.destination && form.start_date && form.end_date;
+    if (step === 2) {
+      if (!form.destination || !form.start_date || !form.end_date) return false;
+      // Проверка: дата окончания не раньше даты начала
+      if (new Date(form.end_date) < new Date(form.start_date)) {
+        setError('Дата окончания не может быть раньше даты начала');
+        return false;
+      }
+      return true;
+    }
     return true;
   };
 
@@ -64,7 +73,15 @@ export function TripCreate() {
       const { data } = await axios.post('/trips/', payload);
       navigate('/trips/' + data.id);
     } catch (err) {
-      setError(err.response?.data?.detail || JSON.stringify(err.response?.data) || 'Ошибка сохранения');
+      const backendErrors = err.response?.data;
+      // Если есть ошибки по полям start_date/end_date, покажем их
+      if (backendErrors?.start_date?.[0]) {
+        setError(backendErrors.start_date[0]);
+      } else if (backendErrors?.end_date?.[0]) {
+        setError(backendErrors.end_date[0]);
+      } else {
+        setError(backendErrors?.detail || JSON.stringify(backendErrors) || 'Ошибка сохранения');
+      }
     } finally {
       setLoading(false);
     }
@@ -136,27 +153,29 @@ export function TripCreate() {
               </select>
             </div>
             <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Дата начала *</label>
-                <input
-                  type="date"
-                  value={form.start_date}
-                  onChange={(e) => update('start_date', e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Дата окончания *</label>
-                <input
-                  type="date"
-                  value={form.end_date}
-                  onChange={(e) => update('end_date', e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
-                  required
-                />
-              </div>
-            </div>
+  <div>
+    <label className="block text-sm font-medium text-gray-700 mb-1">Дата начала *</label>
+    <input
+      type="date"
+      value={form.start_date}
+      onChange={(e) => update('start_date', e.target.value)}
+      min={today}  // ← ДОБАВЛЕНО: запрет прошедших дат
+      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+      required
+    />
+  </div>
+  <div>
+    <label className="block text-sm font-medium text-gray-700 mb-1">Дата окончания *</label>
+    <input
+      type="date"
+      value={form.end_date}
+      onChange={(e) => update('end_date', e.target.value)}
+      min={form.start_date || today}  // ← ДОБАВЛЕНО: не раньше даты начала
+      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500"
+      required
+    />
+  </div>
+</div>
           </>
         )}
 
