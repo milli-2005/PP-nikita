@@ -147,15 +147,15 @@ export function AdminTrips() {
           ))}
         </select>
         <select
-          value={filters.author}
-          onChange={(e) => handleFilterChange('author', e.target.value)}
-          className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-white"
-        >
-          <option value="">Все инициаторы</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>{u.first_name} {u.last_name} ({u.username})</option>
-          ))}
-        </select>
+  value={filters.status}
+  onChange={(e) => handleFilterChange('status', e.target.value)}
+  className="px-3 py-1.5 border border-gray-300 rounded-lg text-sm bg-white"
+>
+  <option value="">Все статусы</option>
+  {statuses.map((s) => (
+    <option key={s.id} value={s.code}>{s.name}</option> 
+  ))}
+</select>
         <select
           value={filters.destination}
           onChange={(e) => handleFilterChange('destination', e.target.value)}

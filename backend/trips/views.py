@@ -121,3 +121,489 @@ class DocumentViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(uploaded_by=self.request.user)
+
+
+# для отчетов
+# Добавить в конец файла trips/views.py
+
+# from django.db.models import Sum, Count, Avg, F, Q
+# from django.db.models.functions import TruncMonth, TruncDate
+# from datetime import datetime, timedelta
+# from rest_framework.views import APIView
+# from rest_framework.response import Response
+
+# class DashboardStatsView(APIView):
+#     """Общая статистика для дашборда"""
+#     def get(self, request):
+#         # Фильтры по датам
+#         start_date = request.query_params.get('start_date')
+#         end_date = request.query_params.get('end_date')
+        
+#         trips_qs = Trip.objects.all()
+#         expenses_qs = Expense.objects.all()
+        
+#         if start_date:
+#             trips_qs = trips_qs.filter(start_date__gte=start_date)
+#             expenses_qs = expenses_qs.filter(expense_date__gte=start_date)
+#         if end_date:
+#             trips_qs = trips_qs.filter(end_date__lte=end_date)
+#             expenses_qs = expenses_qs.filter(expense_date__lte=end_date)
+        
+#         # Если не админ, показываем только свои данные
+#         if request.user.role != 'admin':
+#             trips_qs = trips_qs.filter(author=request.user)
+#             expenses_qs = expenses_qs.filter(trip__author=request.user)
+        
+#         # Основные метрики
+#         total_trips = trips_qs.count()
+#         approved_trips = trips_qs.filter(status__code='approved').count()
+#         pending_trips = trips_qs.filter(status__code='pending').count()
+#         total_expenses = expenses_qs.aggregate(total=Sum('amount'))['total'] or 0
+#         avg_expense = expenses_qs.aggregate(avg=Avg('amount'))['avg'] or 0
+        
+#         # Расходы по категориям
+#         expenses_by_category = expenses_qs.values('category__name').annotate(
+#             total=Sum('amount'),
+#             count=Count('id')
+#         ).order_by('-total')[:5]
+        
+#         # Расходы по месяцам (последние 6 месяцев)
+#         six_months_ago = datetime.now() - timedelta(days=180)
+#         expenses_by_month = expenses_qs.filter(
+#             expense_date__gte=six_months_ago
+#         ).annotate(
+#             month=TruncMonth('expense_date')
+#         ).values('month').annotate(
+#             total=Sum('amount'),
+#             count=Count('id')
+#         ).order_by('month')
+        
+#         # По статусам
+#         trips_by_status = trips_qs.values('status__name', 'status__code').annotate(
+#             count=Count('id'),
+#             total_expenses=Sum('expenses__amount')
+#         ).order_by('status__order')
+        
+#         # Топ направлений
+#         top_destinations = trips_qs.values(
+#             'destination__city', 
+#             'destination__country'
+#         ).annotate(
+#             count=Count('id'),
+#             total_expenses=Sum('expenses__amount')
+#         ).order_by('-count')[:5]
+        
+#         # Средняя длительность командировки
+#         avg_duration = trips_qs.annotate(
+#             duration=F('end_date') - F('start_date')
+#         ).aggregate(
+#             avg_duration=Avg('duration')
+#         )['avg_duration']
+#         avg_duration_days = avg_duration.days if avg_duration else 0
+        
+#         return Response({
+#             'metrics': {
+#                 'total_trips': total_trips,
+#                 'approved_trips': approved_trips,
+#                 'pending_trips': pending_trips,
+#                 'total_expenses': float(total_expenses),
+#                 'avg_expense': float(avg_expense),
+#                 'avg_duration_days': avg_duration_days,
+#             },
+#             'expenses_by_category': list(expenses_by_category),
+#             'expenses_by_month': [
+#                 {
+#                     'month': item['month'].strftime('%Y-%m'),
+#                     'total': float(item['total']),
+#                     'count': item['count']
+#                 }
+#                 for item in expenses_by_month
+#             ],
+#             'trips_by_status': [
+#                 {
+#                     'name': item['status__name'],
+#                     'code': item['status__code'],
+#                     'count': item['count'],
+#                     'total_expenses': float(item['total_expenses'] or 0)
+#                 }
+#                 for item in trips_by_status
+#             ],
+#             'top_destinations': [
+#                 {
+#                     'city': item['destination__city'],
+#                     'country': item['destination__country'],
+#                     'count': item['count'],
+#                     'total_expenses': float(item['total_expenses'] or 0)
+#                 }
+#                 for item in top_destinations
+#             ],
+#         })
+
+
+# class DetailedReportView(APIView):
+#     """Детальный отчёт с таблицей"""
+#     def get(self, request):
+#         start_date = request.query_params.get('start_date')
+#         end_date = request.query_params.get('end_date')
+#         status = request.query_params.get('status')
+        
+#         trips_qs = Trip.objects.select_related(
+#             'author', 'destination', 'status'
+#         ).prefetch_related('expenses', 'employees')
+        
+#         if start_date:
+#             trips_qs = trips_qs.filter(start_date__gte=start_date)
+#         if end_date:
+#             trips_qs = trips_qs.filter(end_date__lte=end_date)
+#         if status:
+#             trips_qs = trips_qs.filter(status_id=status)
+        
+#         if request.user.role != 'admin':
+#             trips_qs = trips_qs.filter(author=request.user)
+        
+#         trips_qs = trips_qs.order_by('-start_date')[:50]  # Последние 50
+        
+#         data = []
+#         for trip in trips_qs:
+#             trip_expenses = trip.expenses.aggregate(total=Sum('amount'))['total'] or 0
+#             data.append({
+#                 'id': trip.id,
+#                 'title': trip.title,
+#                 'author': f"{trip.author.first_name} {trip.author.last_name}",
+#                 'destination': f"{trip.destination.city}, {trip.destination.country}",
+#                 'status': trip.status.name,
+#                 'status_code': trip.status.code,
+#                 'start_date': trip.start_date.isoformat(),
+#                 'end_date': trip.end_date.isoformat(),
+#                 'duration': (trip.end_date - trip.start_date).days + 1,
+#                 'total_expenses': float(trip_expenses),
+#                 'employees_count': trip.employees.count(),
+#             })
+        
+#         return Response({
+#             'count': len(data),
+#             'results': data
+#         })
+
+
+
+# ============================================================================
+# ПОСТРЕС-ВЕРСИЯ (использует django.db.models.functions.TruncMonth)
+# ============================================================================
+# Раскомментируйте этот блок перед защитой, закомментируйте SQLite-версию
+# from django.db.models import Sum, Count, Avg, F, Q
+# from django.db.models.functions import TruncMonth  # ← Только для Postgres
+# from datetime import datetime, timedelta
+# from rest_framework.views import APIView
+# from rest_framework.response import Response
+
+# class DashboardStatsView(APIView):
+#     """Общая статистика для дашборда — Постгрес версия"""
+#     def get(self, request):
+#         start_date = request.query_params.get('start_date')
+#         end_date = request.query_params.get('end_date')
+        
+#         trips_qs = Trip.objects.all()
+#         expenses_qs = Expense.objects.all()
+        
+#         if start_date:
+#             trips_qs = trips_qs.filter(start_date__gte=start_date)
+#             expenses_qs = expenses_qs.filter(expense_date__gte=start_date)
+#         if end_date:
+#             trips_qs = trips_qs.filter(end_date__lte=end_date)
+#             expenses_qs = expenses_qs.filter(expense_date__lte=end_date)
+        
+#         # Если не админ, показываем только свои данные
+#         if request.user.role != 'admin':
+#             trips_qs = trips_qs.filter(author=request.user)
+#             expenses_qs = expenses_qs.filter(trip__author=request.user)
+        
+#         # Основные метрики
+#         total_trips = trips_qs.count()
+#         approved_trips = trips_qs.filter(status__code='approved').count()
+#         pending_trips = trips_qs.filter(status__code='pending').count()
+#         total_expenses = expenses_qs.aggregate(total=Sum('amount'))['total'] or 0
+#         avg_expense = expenses_qs.aggregate(avg=Avg('amount'))['avg'] or 0
+        
+#         # Расходы по категориям
+#         expenses_by_category = expenses_qs.values('category__name').annotate(
+#             total=Sum('amount'),
+#             count=Count('id')
+#         ).order_by('-total')[:5]
+        
+#         # Расходы по месяцам — TRUNC_MONTH для PostgreSQL ⭐
+#         six_months_ago = datetime.now() - timedelta(days=180)
+#         expenses_by_month = expenses_qs.filter(
+#             expense_date__gte=six_months_ago
+#         ).annotate(
+#             month=TruncMonth('expense_date')
+#         ).values('month').annotate(
+#             total=Sum('amount'),
+#             count=Count('id')
+#         ).order_by('month')
+        
+#         # По статусам
+#         trips_by_status = trips_qs.values('status__name', 'status__code').annotate(
+#             count=Count('id'),
+#             total_expenses=Sum('expenses__amount')
+#         ).order_by('status__order')
+        
+#         # Топ направлений
+#         top_destinations = trips_qs.values(
+#             'destination__city', 
+#             'destination__country'
+#         ).annotate(
+#             count=Count('id'),
+#             total_expenses=Sum('expenses__amount')
+#         ).order_by('-count')[:5]
+        
+#         # Средняя длительность командировки
+#         avg_duration = trips_qs.annotate(
+#             duration=F('end_date') - F('start_date')
+#         ).aggregate(
+#             avg_duration=Avg('duration')
+#         )['avg_duration']
+#         avg_duration_days = avg_duration.days if avg_duration else 0
+        
+#         return Response({
+#             'metrics': {
+#                 'total_trips': total_trips,
+#                 'approved_trips': approved_trips,
+#                 'pending_trips': pending_trips,
+#                 'total_expenses': float(total_expenses),
+#                 'avg_expense': float(avg_expense),
+#                 'avg_duration_days': avg_duration_days,
+#             },
+#             'expenses_by_category': list(expenses_by_category),
+#             'expenses_by_month': [
+#                 {
+#                     'month': item['month'].strftime('%Y-%m'),
+#                     'total': float(item['total']),
+#                     'count': item['count']
+#                 }
+#                 for item in expenses_by_month
+#             ],
+#             'trips_by_status': [
+#                 {
+#                     'name': item['status__name'],
+#                     'code': item['status__code'],
+#                     'count': item['count'],
+#                     'total_expenses': float(item['total_expenses'] or 0)
+#                 }
+#                 for item in trips_by_status
+#             ],
+#             'top_destinations': [
+#                 {
+#                     'city': item['destination__city'],
+#                     'country': item['destination__country'],
+#                     'count': item['count'],
+#                     'total_expenses': float(item['total_expenses'] or 0)
+#                 }
+#                 for item in top_destinations
+#             ],
+#         })
+
+
+
+
+# ===========================================================================
+# SQLITE-ВЕРСИЯ (ручная группировка месяцев без TruncMonth)
+# ===========================================================================
+# Используйте эту версию для локальной разработки на SQLite
+# Закомментируйте или удалите PostgreSQL-версию выше
+from django.db.models import Sum, Count, Avg, F, Q
+from datetime import datetime, timedelta
+from rest_framework.views import APIView
+from rest_framework.response import Response
+
+class DashboardStatsView(APIView):
+    """Общая статистика для дашборда"""
+    def get(self, request):
+        # Фильтры по датам
+        start_date = request.query_params.get('start_date')
+        end_date = request.query_params.get('end_date')
+        status = request.query_params.get('status')  # ← ДОБАВИТЬ ЭТО
+        
+        trips_qs = Trip.objects.all()
+        expenses_qs = Expense.objects.all()
+        
+        if start_date:
+            trips_qs = trips_qs.filter(start_date__gte=start_date)
+            expenses_qs = expenses_qs.filter(expense_date__gte=start_date)
+        if end_date:
+            trips_qs = trips_qs.filter(end_date__lte=end_date)
+            expenses_qs = expenses_qs.filter(expense_date__lte=end_date)
+        
+        # ✅ ИСПРАВЛЕННАЯ ФИЛЬТРАЦИЯ ПО СТАТУСУ
+        if status:
+            # Пытаемся найти статус по коду
+            try:
+                status_obj = Status.objects.get(code=status)
+                trips_qs = trips_qs.filter(status_id=status_obj.id)
+                expenses_qs = expenses_qs.filter(trip__status_id=status_obj.id)
+            except Status.DoesNotExist:
+                pass  # Если статус не найден — игнорируем фильтр
+        
+        # Если не админ, показываем только свои данные
+        if request.user.role != 'admin':
+            trips_qs = trips_qs.filter(author=request.user)
+            expenses_qs = expenses_qs.filter(trip__author=request.user)
+        
+        # Основные метрики
+        total_trips = trips_qs.count()
+        approved_trips = trips_qs.filter(status__code='approved').count()
+        pending_trips = trips_qs.filter(status__code='pending').count()
+        total_expenses = expenses_qs.aggregate(total=Sum('amount'))['total'] or 0
+        avg_expense = expenses_qs.aggregate(avg=Avg('amount'))['avg'] or 0
+        
+        # Расходы по категориям
+        expenses_by_category = expenses_qs.values('category__name').annotate(
+            total=Sum('amount'),
+            count=Count('id')
+        ).order_by('-total')[:5]
+        
+        # Расходы по месяцам — ГРУППИРОВКА ВНУТРИ PYTHON вместо TruncMonth ⭐
+        six_months_ago = datetime.now() - timedelta(days=180)
+        all_expenses = list(expenses_qs.filter(expense_date__gte=six_months_ago))
+        
+        expenses_by_month = {}
+        for expense in all_expenses:
+            try:
+                exp_dt = expense.expense_date
+                # Работаем с датой вручную
+                if hasattr(exp_dt, 'date'):
+                    date_only = exp_dt.date()
+                else:
+                    date_only = exp_dt
+                    
+                month_key = f"{date_only.year}-{str(date_only.month).zfill(2)}"
+                
+                if month_key not in expenses_by_month:
+                    expenses_by_month[month_key] = {
+                        'month': month_key,
+                        'total': 0,
+                        'count': 0
+                    }
+                
+                amount = getattr(expense, 'amount', 0)
+                if hasattr(amount, '__float__'):
+                    amount = float(amount)
+                
+                expenses_by_month[month_key]['total'] += amount
+                expenses_by_month[month_key]['count'] += 1
+            
+            except Exception as e:
+                continue  # Пропускаем расходы с ошибками даты
+        
+        expenses_by_month = sorted(
+            list(expenses_by_month.values()),
+            key=lambda x: x['month']
+        )
+        
+        # По статусам
+        trips_by_status = trips_qs.values('status__name', 'status__code').annotate(
+            count=Count('id'),
+            total_expenses=Sum('expenses__amount')
+        ).order_by('status__order')
+        
+        # Топ направлений
+        top_destinations = trips_qs.values(
+            'destination__city', 
+            'destination__country'
+        ).annotate(
+            count=Count('id'),
+            total_expenses=Sum('expenses__amount')
+        ).order_by('-count')[:5]
+        
+        # Средняя длительность командировки
+        avg_duration = trips_qs.annotate(
+            duration=F('end_date') - F('start_date')
+        ).aggregate(
+            avg_duration=Avg('duration')
+        )['avg_duration']
+        avg_duration_days = avg_duration.days if avg_duration else 0
+        
+        return Response({
+            'metrics': {
+                'total_trips': total_trips,
+                'approved_trips': approved_trips,
+                'pending_trips': pending_trips,
+                'total_expenses': float(total_expenses),
+                'avg_expense': float(avg_expense),
+                'avg_duration_days': avg_duration_days,
+            },
+            'expenses_by_category': list(expenses_by_category),
+            'expenses_by_month': [
+                {
+                    'month': item['month'],
+                    'total': float(item['total']),
+                    'count': item['count']
+                }
+                for item in expenses_by_month
+            ],
+            'trips_by_status': [
+                {
+                    'name': item['status__name'],
+                    'code': item['status__code'],
+                    'count': item['count'],
+                    'total_expenses': float(item['total_expenses'] or 0)
+                }
+                for item in trips_by_status
+            ],
+            'top_destinations': [
+                {
+                    'city': item['destination__city'],
+                    'country': item['destination__country'],
+                    'count': item['count'],
+                    'total_expenses': float(item['total_expenses'] or 0)
+                }
+                for item in top_destinations
+            ],
+        })
+
+
+class DetailedReportView(APIView):
+    """Детальный отчёт с таблицей — подходит для SQLite и PostgreSQL"""
+    def get(self, request):
+        start_date = request.query_params.get('start_date')
+        end_date = request.query_params.get('end_date')
+        status = request.query_params.get('status')
+        
+        trips_qs = Trip.objects.select_related(
+            'author', 'destination', 'status'
+        ).prefetch_related('expenses', 'employees')
+        
+        if start_date:
+            trips_qs = trips_qs.filter(start_date__gte=start_date)
+        if end_date:
+            trips_qs = trips_qs.filter(end_date__lte=end_date)
+        if status:
+            trips_qs = trips_qs.filter(status_id=status)
+        
+        if request.user.role != 'admin':
+            trips_qs = trips_qs.filter(author=request.user)
+        
+        trips_qs = trips_qs.order_by('-start_date')[:50]
+        
+        data = []
+        for trip in trips_qs:
+            trip_expenses = trip.expenses.aggregate(total=Sum('amount'))['total'] or 0
+            data.append({
+                'id': trip.id,
+                'title': trip.title,
+                'author': f"{trip.author.first_name} {trip.author.last_name}",
+                'destination': f"{trip.destination.city}, {trip.destination.country}",
+                'status': trip.status.name,
+                'status_code': trip.status.code,
+                'start_date': trip.start_date.isoformat(),
+                'end_date': trip.end_date.isoformat(),
+                'duration': (trip.end_date - trip.start_date).days + 1,
+                'total_expenses': float(trip_expenses),
+                'employees_count': trip.employees.count(),
+            })
+        
+        return Response({
+            'count': len(data),
+            'results': data
+        })
+

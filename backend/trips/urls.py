@@ -8,7 +8,8 @@ from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from .views import (
     UserViewSet, StatusViewSet, DestinationViewSet, CategoryViewSet,
     TripViewSet, ExpenseViewSet, BookingViewSet, ReportViewSet,
-    AuditLogViewSet, DocumentViewSet
+    AuditLogViewSet, DocumentViewSet,
+    DashboardStatsView, DetailedReportView
 )
 
 router = DefaultRouter()
@@ -27,4 +28,6 @@ urlpatterns = [
     path('auth/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
     path('auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('', include(router.urls)),
+    path('analytics/dashboard/', DashboardStatsView.as_view(), name='dashboard-stats'),
+    path('analytics/detailed/', DetailedReportView.as_view(), name='detailed-report'),
 ]
