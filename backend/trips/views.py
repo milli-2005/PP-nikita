@@ -79,18 +79,33 @@ class ExpenseViewSet(viewsets.ModelViewSet):
     queryset = Expense.objects.all().select_related('trip', 'category')
     serializer_class = ExpenseSerializer
     filterset_class = ExpenseFilter
+    
+    # Добавьте этот метод для проверки статуса перед созданием/изменением
+    def perform_create(self, serializer):
+        trip = serializer.validated_data.get('trip')
+        self._check_trip_status(trip)
+        super().perform_create(serializer)
+    
+    def perform_update(self, serializer):
+        trip = self.get_object().trip
+        self._check_trip_status(trip)
+        super().perform_update(serializer)
 
-    @action(detail=True, methods=['get'], url_path='download-receipt')
-    def download_receipt(self, request, pk=None):
-        expense = self.get_object()
-        if not expense.receipt:
-            return Response(status=404)
-        # Вернём файл как вложение, чтобы браузер предлагал сохранить
-        return FileResponse(
-            expense.receipt.open('rb'),
-            as_attachment=True,
-            filename=expense.receipt.name.split('/')[-1],
-        )
+    def _check_trip_status(self, trip):
+        """Проверка доступа к заявке по статусу"""
+        STATUS_ALLOWED_FOR_EXPENSES = ['approved', 'completed']
+        if trip.status.code not in STATUS_ALLOWED_FOR_EXPENSES:
+            raise serializers.ValidationError({
+                'expense': f'Расходы можно добавлять только когда заявка {STATUS_ALLOWED_FOR_EXPENSES}.'
+            })
+        
+        # Дополнительная проверка: если админ отклонил заявку
+        if trip.status.code == 'rejected':
+            if trip.moderator_comment:
+                raise serializers.ValidationError({
+                    'expense': f'Администратор отклонил заявку: "{trip.moderator_comment}". Попросите менеджера пересоздать заявку.',
+                    'rejection_reason': trip.moderator_comment
+                })
 
 
 class BookingViewSet(viewsets.ModelViewSet):

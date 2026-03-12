@@ -68,6 +68,22 @@ export function TripDetail() {
     setLoading(false);
   }, [trip]);
 
+    // ← НОВЫЙ КОД ДЛЯ ПРОВЕРКИ СТАТУСА
+  const [isExpensesAllowed, setIsExpensesAllowed] = useState(false);
+
+  useEffect(() => {
+    setLoading(false);
+  }, [trip]);
+
+  // Проверка статуса при загрузке заявки
+  useEffect(() => {
+    if (trip?.status?.code) {
+      const allowedCodes = ['approved', 'completed'];
+      setIsExpensesAllowed(allowedCodes.includes(trip.status.code));
+    }
+  }, [trip]);
+  // ← КОНЕЦ НОВОГО КОДА
+
   const openEditExpense = (ex) => {
       setExpenseForm({
       category: ex.category?.id ?? ex.category ?? '',
@@ -81,8 +97,15 @@ export function TripDetail() {
     setShowExpenseForm(true);
   };
 
-  const submitExpense = (e) => {
+  const submitExpense = async (e) => {
     e.preventDefault();
+    
+    // ВАЛИДАЦИЯ: проверяем статус перед отправкой
+    if (!isExpensesAllowed) {
+      alert('❌ Нельзя добавить расходы: заявка не имеет статуса "Одобрено" или "Завершено"');
+      return;
+    }
+    
     const formData = new FormData();
     formData.append('trip', id);
     formData.append('category', expenseForm.category);
@@ -91,28 +114,30 @@ export function TripDetail() {
     formData.append('description', expenseForm.description);
     formData.append('expense_date', expenseForm.expense_date);
     if (expenseForm.receipt) formData.append('receipt', expenseForm.receipt);
-    if (editingExpenseId) {
-      axios.patch('/expenses/' + editingExpenseId + '/', {
-        trip: id,
-        category: expenseForm.category,
-        amount: expenseForm.amount,
-        currency: expenseForm.currency,
-        description: expenseForm.description,
-        expense_date: expenseForm.expense_date,
-      })
-        .then(() => {
-          setExpenseForm({ ...emptyExpenseForm, expense_date: getNowLocalDateTime() });
-          setShowExpenseForm(false);
-          setEditingExpenseId(null);
-          refetchExpenses();
-        })
-        .catch(() => {});
-    } else {
-      axios.post('/expenses/', formData).then(() => {
+    
+    try {
+      if (editingExpenseId) {
+        await axios.patch('/expenses/' + editingExpenseId + '/', {
+          trip: id,
+          category: expenseForm.category,
+          amount: expenseForm.amount,
+          currency: expenseForm.currency,
+          description: expenseForm.description,
+          expense_date: expenseForm.expense_date,
+        });
+        setExpenseForm({ ...emptyExpenseForm, expense_date: getNowLocalDateTime() });
+        setShowExpenseForm(false);
+        setEditingExpenseId(null);
+        refetchExpenses();
+      } else {
+        await axios.post('/expenses/', formData);
         setExpenseForm({ ...emptyExpenseForm, expense_date: getNowLocalDateTime() });
         setShowExpenseForm(false);
         refetchExpenses();
-      }).catch(() => {});
+      }
+    } catch (error) {
+      console.error('Ошибка сохранения расхода:', error);
+      alert(error.response?.data?.detail || 'Ошибка сохранения расхода');
     }
   };
 
@@ -181,28 +206,51 @@ export function TripDetail() {
           {trip.employees && trip.employees.length > 0 && (
             <p className="mt-2 text-sm text-gray-600">Участники: {trip.employees.map((e) => (e.first_name + ' ' + e.last_name)).join(', ')}</p>
           )}
-          {trip.moderator_comment && (
-            <p className="mt-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              <strong>Комментарий модератора:</strong> {trip.moderator_comment}
-            </p>
-          )}
+          {/* Красное уведомление если заявка ОТКЛОНЕНА */}
+{trip.status?.code === 'rejected' && trip.moderator_comment && (
+  <div className="mt-3 bg-red-50 border border-red-200 rounded-lg p-4">
+    <div className="flex items-start gap-3">
+      <svg className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+      <div>
+        <h3 className="font-medium text-red-800">Заявка отклонена</h3>
+        <p className="text-sm text-red-700 mt-1">{trip.moderator_comment}</p>
+      </div>
+    </div>
+  </div>
+)}
+
+{/* Обычный комментарий модератора */}
+{trip.moderator_comment && trip.status?.code !== 'rejected' && (
+  <p className="mt-3 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+    <strong>Комментарий модератора:</strong> {trip.moderator_comment}
+  </p>
+)}
         </div>
       </div>
 
       <div className="bg-white rounded-xl shadow border border-gray-200 overflow-hidden">
         <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
           <h2 className="text-lg font-semibold text-gray-900">Расходы</h2>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingExpenseId(null);
-              setExpenseForm({ ...emptyExpenseForm, expense_date: new Date().toISOString().slice(0, 10) });
-              setShowExpenseForm(!showExpenseForm);
-            }}
-            className="px-4 py-2 bg-primary-600 text-white text-sm rounded-lg hover:bg-primary-700"
-          >
-            {showExpenseForm ? 'Отмена' : 'Добавить расход'}
-          </button>
+          {/* Кнопка только если есть разрешение на расходы */}
+{isExpensesAllowed ? (
+  <button
+    type="button"
+    onClick={() => {
+      setEditingExpenseId(null);
+      setExpenseForm({ ...emptyExpenseForm, expense_date: new Date().toISOString().slice(0, 10) });
+      setShowExpenseForm(!showExpenseForm);
+    }}
+    className="px-4 py-2 bg-primary-600 text-white text-sm rounded-lg hover:bg-primary-700"
+  >
+    {showExpenseForm ? 'Отмена' : 'Добавить расход'}
+  </button>
+) : (
+  <span className="text-sm text-red-600 font-medium">
+    ❌ Нельзя добавить расходы (статус: {trip.status?.name || 'Неизвестный'})
+  </span>
+)}
         </div>
         {showExpenseForm && (
           <form onSubmit={submitExpense} className="p-6 border-b border-gray-200 bg-gray-50 space-y-3">
