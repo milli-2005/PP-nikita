@@ -218,28 +218,51 @@ class Report(models.Model):
 
 
 class AuditLog(models.Model):
-    """Аудит изменений (действие пользователя над объектом)."""
+    """Аудит изменений (кто, что изменил, когда, как)."""
+    ACTION_CHOICES = [
+        ('create', 'Создание'),
+        ('update', 'Изменение'),
+        ('delete', 'Удаление'),
+        ('approve', 'Согласование'),
+        ('reject', 'Отклонение'),
+    ]
+    
     user = models.ForeignKey(
         User,
         on_delete=models.SET_NULL,
         null=True,
+        blank=True,
         related_name='audit_logs',
         verbose_name='Пользователь'
     )
-    action = models.CharField('Действие', max_length=50)  # create, update, delete
+    action = models.CharField('Действие', max_length=50, choices=ACTION_CHOICES)
+    # Объект (командировка, расход и т.д.)
     content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
     object_id = models.PositiveIntegerField()
     content_object = GenericForeignKey('content_type', 'object_id')
     changes = models.JSONField('Изменения', default=dict, blank=True)
+    # Новая информация
+    ip_address = models.GenericIPAddressField('IP адрес', null=True, blank=True)
+    user_agent = models.CharField('User Agent', max_length=255, null=True, blank=True)
     created_at = models.DateTimeField('Дата', auto_now_add=True)
+    notes = models.TextField('Примечание', blank=True, help_text='Дополнительный комментарий к действию')
 
     class Meta:
         verbose_name = 'Запись аудита'
         verbose_name_plural = 'Аудит'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['user', '-created_at']),
+            models.Index(fields=['action', 'created_at']),
+            models.Index(fields=['content_type', 'object_id']),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=['content_type', 'object_id', 'created_at'], name='unique_change_per_time')
+        ]
 
     def __str__(self):
-        return f'{self.action} by {self.user} at {self.created_at}'
+        obj_repr = str(self.content_object) if self.content_object else f"{self.content_type.name} #{self.object_id}"
+        return f'{self.action.capitalize()} {obj_repr} by {self.user.username if self.user else "Unknown"} at {self.created_at}'
 
 
 class Document(models.Model):

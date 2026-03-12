@@ -176,13 +176,62 @@ class ReportSerializer(serializers.ModelSerializer):
         )
 
 
+from django.db.models import Model
+# ... остальные импорты ...
+
+def _get_readable_text(value, model_class=None, id_field='pk'):
+    """
+    Преобразует ID или значение в читаемый текст.
+    Если value - число, пытался найти объект. 
+    Если значение строка или другой тип, возвращает как есть.
+    """
+    if not isinstance(value, int):
+        return str(value) if value is not None else '—'
+    
+    # Попытаемся найти объект по ID
+    try:
+        if model_class:
+            obj = model_class.objects.get(pk=value)
+            return obj.name if hasattr(obj, 'name') else str(obj)
+    except (ValueError, Model.DoesNotExist):
+        pass
+    
+    return str(value)
+
 class AuditLogSerializer(serializers.ModelSerializer):
     user = UserMinSerializer(read_only=True)
 
     class Meta:
         model = AuditLog
-        fields = ('id', 'user', 'action', 'content_type', 'object_id', 'changes', 'created_at')
+        fields = ('id', 'user', 'action', 'content_type', 'object_id', 'changes', 'created_at', 'readable_changes')
         read_only_fields = fields
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        changes = data.get('changes', {})
+        readable = {}
+
+        for key, val in changes.items():
+            old_val = val.get('old')
+            new_val = val.get('new')
+            
+            # Определяем контекст для конкретной колонки
+            model_cls = None
+            field_mapping = {
+                'status': Status,      # ← Подключаем модель Status
+                'destination': Destination,  # ← Подключаем модель Destination
+            }
+            
+            model_cls = field_mapping.get(key)
+
+            readable[key] = {
+                'field': key,
+                'old': _get_readable_text(old_val, model_cls),
+                'new': _get_readable_text(new_val, model_cls),
+            }
+
+        data['readable_changes'] = readable
+        return data
 
 
 class DocumentSerializer(serializers.ModelSerializer):

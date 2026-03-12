@@ -25,6 +25,30 @@ from .permissions import IsAdminOrReadOnly
 
 User = get_user_model()
 
+from .models import Status, Destination, Category
+
+def get_readable_status_id(status_code):
+    """Преобразует код статуса в его название."""
+    if not status_code:
+        return "—"
+    try:
+        status_obj = Status.objects.get(code=status_code)
+        return status_obj.name
+    except Status.DoesNotExist:
+        return str(status_code)
+
+
+def get_readable_destination(dest_id):
+    """Преобразует ID направления в 'город, страна'."""
+    if not dest_id:
+        return "—"
+    try:
+        dest_obj = Destination.objects.get(id=dest_id)
+        return f"{dest_obj.city}, {dest_obj.country}"
+    except Destination.DoesNotExist:
+        return str(dest_id)
+    
+
 
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all().order_by('id')
@@ -123,10 +147,69 @@ class ReportViewSet(viewsets.ModelViewSet):
         serializer.save(author=self.request.user)
 
 
+from rest_framework import viewsets
+from .models import AuditLog
+from .serializers import AuditLogSerializer
+
 class AuditLogViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = AuditLog.objects.all().select_related('user').order_by('-created_at')
     serializer_class = AuditLogSerializer
     filterset_fields = ['user', 'action']
+    
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if self.request.user.role != 'admin':
+            queryset = queryset.filter(user=self.request.user)
+        
+        date_from = self.request.query_params.get('date_from')
+        date_to = self.request.query_params.get('date_to')
+        if date_from:
+            queryset = queryset.filter(created_at__gte=date_from)
+        if date_to:
+            queryset = queryset.filter(created_at__lte=date_to)
+        
+        return queryset
+    
+    @action(detail=False, methods=['get'], url_path='with-readables')
+    def with_readables(self, request):
+        """Получить логи с превью изменений в читаемом виде."""
+        logs = self.get_queryset()
+        
+        result = []
+        for log in logs:
+            # Создаём копию изменений с расшифровкой
+            readable_changes = {}
+            
+            if log.changes:
+                for key, value in log.changes.items():
+                    if isinstance(value, dict):
+                        # Это объект типа {'old': ..., 'new': ...}
+                        new_val = value.get('new', value.get('old', '—'))
+                        
+                        # Расшифровываем значения
+                        if key == 'status':
+                            new_val = get_readable_status_id(new_val)
+                            value['new'] = new_val
+                            
+                        elif key == 'destination':
+                            new_val = get_readable_destination(new_val)
+                            value['new'] = new_val
+                        
+                    readable_changes[key] = value
+            
+            result.append({
+                'id': log.id,
+                'user': log.user.username if log.user else '—',
+                'first_name': log.user.first_name if log.user else '',
+                'last_name': log.user.last_name if log.user else '',
+                'action': log.action.upper(),
+                'content_type': log.content_type.model,
+                'object_id': log.object_id,
+                'changes': readable_changes,
+                'created_at': log.created_at.strftime('%d.%m.%Y %H:%M'),
+            })
+        
+        return Response(result)
 
 
 class DocumentViewSet(viewsets.ModelViewSet):
